@@ -1,7 +1,8 @@
 {
     "RooParametricHist": {
         "card": "datacard_comb.txt",
-        "t2w_opts": "-P HiggsAnalysis.CombinedLimit.PhysicsModel:multiSignalModel  --PO verbose --PO 'map=.*/*hcc*:r[1,-500,500]' --PO 'map=.*/zcc:z[1,-5,5]' --use-HistPdf always",
-        "fit_opts": "--setParameters r=1,z=1 --freezeParameters z --redefineSignalPOIs r"
+        "t2w_opts": "-P HiggsAnalysis.CombinedLimit.PhysicsModel:multiSignalModel  --PO verbose --PO 'map=.*/*hcc*:r[1,-50,50]' --PO 'map=.*/zcc:z[1,-5,5]' --use-HistPdf always",
+        "fit_opts": "--setParameters r=1,z=1 --freezeParameters z --redefineSignalPOIs r",
+        "scan_opts": "--algo grid --points 3"
     }
 }
