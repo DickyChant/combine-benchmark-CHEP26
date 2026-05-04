@@ -1,2 +1,6 @@
 .vscode
 HiggsAnalysis
+cards/*/input
+*out
+higgsCombine*.root
+datacard_comb.root

@@ -36,6 +36,8 @@ Test project /home/hep/tr1123/CHEP26/HiggsAnalysis/CombinedLimit/build/test
 100% tests passed, 0 tests failed out of 38
 ```
 
+Once everything is built, use `source setup.sh` in future for a faster setup.
+
 ## Benchmarks
 
 We consider two backends for the benchmarks: the default `combine` backend and the RooFit automatic differentiation backend `codegen`. These can be set using the `--nllbackend` flag at fit time. We run with each backend on two different models. The first demonstrating AD on the custom `RooParametricHist` Combine class and the other demonstrating AD on a model based on the native `RooHistPdf` which relies on the custom `VerticalInterpPdf` Combine class for interpolation.
