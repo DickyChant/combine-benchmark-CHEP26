@@ -33,25 +33,29 @@ def run_t2w(model, model_config, force=False):
 
 
 def write_debug_macro(model, model_config):
-    # Load the workspace from the t2w step
-    ws_file = os.path.join('cards', model, model_config['card'].replace('.txt', '.root'))
+    # Get workspace from the t2w step
+    ws_dir = os.path.join('cards', model)
+    ws_file = os.path.join(ws_dir, model_config['card'].replace('.txt', '.root'))
     if not os.path.exists(ws_file):
-        print(f"Workspace file '{ws_file}' not found. Cannot write debug macro.")
+        print(f"Workspace file '{ws_file}' not found.")
         return
     with ROOT.TFile.Open(ws_file) as f:
         ws = f.Get("w")
-    global_observables = ws.set("globalObservables")
+
+    # Setup Combine and create the NLL
+    ROOT.gInterpreter.Declare("#include <HiggsAnalysis/CombinedLimit/interface/Combine.h>")
+    ROOT.Combine.setNllBackend("codegen")
+    ROOT.RooMsgService.instance().getStream(1).removeTopic(ROOT.RooFit.Minimization)
+    pdf = ws["model_s"]
+    data = ws["data_obs"]
     constrain = ws.set("nuisances")
-    ROOT.gInterpreter.Declare("#include <HiggsAnalysis/CombinedLimit/interface/CombineMathFuncs.h>")
-    nll = pdf.createNLL(data, Constrain=constrain, GlobalObservables=global_observables, Offset="initial")
-    ROOT.gInterpreter.Declare("""
-    void writeDebugMacro(RooAbsReal & real, std::string const &name)
-    {
-    static_cast<RooFit::Experimental::RooFuncWrapper&>(real).writeDebugMacro(name);
-    }
-    """
-    )
-    ROOT.writeDebugMacro(nll, "test")
+    offset = False
+    nll = ROOT.CombineUtils.combineCreateNLL(pdf, data, constrain, offset)
+
+    # Write the debug macro
+    ROOT.RooFit.Experimental.writeCodegenDebugMacro(nll, model)
+    os.rename(f"{model}.C", os.path.join(ws_dir, f"{model}.C"))
+    print(f"Debug macro written to {os.path.join(ws_dir, f'{model}.C')}")
 
 
 def run_initialfit(model, model_config, backend="combine", force=False):
@@ -86,8 +90,9 @@ if __name__ == "__main__":
     ensure_input(os.path.join('cards', args.model))
     run_t2w(args.model, models[args.model], force=False)
 
+    # get generated code
+    write_debug_macro(args.model, models[args.model])
+
     # initial fit
     run_initialfit(args.model, models[args.model], force=True, backend="combine")
     run_initialfit(args.model, models[args.model], force=True, backend="codegen")
-
-
