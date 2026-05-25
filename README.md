@@ -1,5 +1,7 @@
 # Benchmarks for the “Developments in Combine” talk at CHEP 2026
 
+Code to reproduce the results shown at [CHEP 26](https://indico.cern.ch/event/1471803/contributions/6968206/)
+
 ## Setup
 
 We use Combine version `v10.6.0` paired with ROOT from the LCG `dev3` release. The benchmarks were run on a machine with two Intel Xeon Gold 6240 CPUs and 187 GB of RAM running Rocky Linux 9.7. First, setup LCG:
