@@ -4,6 +4,6 @@ results
 cards/*/input
 *out
 higgsCombine*.root
-datacard_comb.root
+datacard*root
 *.C
 *.log

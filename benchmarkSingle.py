@@ -7,12 +7,17 @@ import subprocess
 
 import matplotlib.pyplot as plt
 import mplhep as hep
+import numpy as np
 import ROOT
+from scipy.interpolate import interp1d
 
 hep.style.use("CMS")
 
 cmap = ["#3f90da", "#ffa90e", "#832db6", "#a96b59", "#92dadd", "#b9ac70", "#bd1f01"]
 plt.rcParams["axes.prop_cycle"] = plt.cycler(color=cmap)
+plt.rcParams["axes.labelsize"] = 30
+plt.rcParams["xtick.labelsize"] = 26
+plt.rcParams["ytick.labelsize"] = 26
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
@@ -79,14 +84,17 @@ def parse_timing_info(log: list[str], sum_all: bool = True) -> dict[str, float]:
 
 def plot_timings(
     timings: dict[str, dict[str, float]],
+    model: str,
+    num_points: int,
     title: str = "AD Benchmark",
     outdir: str = ".",
-    sum_all: bool = False,
 ) -> None:
     """Plot the timings for each step in the fit for various backends
 
     Args:
         timings (dict[str, dict[str, float]]): The timings to plot, keyed by backend and step
+        model (str): The model name
+        num_points (int): The number of points to plot
         title (str): The title for the plot
     """
     steps = list(TIMING_STRINGS.keys())
@@ -109,34 +117,144 @@ def plot_timings(
     ax.set_xlabel("Evaluation backend")
     ax.set_ylabel("Time (s)")
     ax.set_ylim(0, max(sum(data[step][i] for step in steps) for i in range(len(backends))) * 1.4)
-    ax.legend(ncol=2, loc="upper left", bbox_to_anchor=(0.0, 0.975))
-    title_suffix = " (sum all)" if sum_all else ""
-    ax.text(
-        0.025,
-        0.975,
-        f"{title}{title_suffix}",
-        transform=ax.transAxes,
-        ha="left",
-        va="top",
-        fontsize=16,
+    title_suffix = f": {num_points} point{'s' if num_points != 1 else ''}" if num_points is not None else ""
+    ax.legend(
+        ncol=2,
+        title=f"{model}{title_suffix}",
+        loc="upper left",
+        # bbox_to_anchor=(0.0, 0.975),
+        fontsize=24,
+        title_fontsize=24,
+        alignment="left",
     )
+    # ax.text(
+    #     0.025,
+    #     0.975,
+    #     f"{title}{title_suffix}",
+    #     transform=ax.transAxes,
+    #     ha="left",
+    #     va="top",
+    #     fontsize=16,
+    # )
     hep.cms.label(
-        "Work in progress",
+        "Preliminary",
         data=True,
         com=13,
         lumi=138,
-        year="2016-2018"
     )
     plt.tight_layout()
-    filename_suffix = "_sum-all" if sum_all else ""
+    filename_suffix = "_sum-all" if num_points != 1 else ""
     plt.savefig(os.path.join(outdir, f"{title}{filename_suffix}.png"))
     plt.savefig(os.path.join(outdir, f"{title}{filename_suffix}.pdf"))
     logger.info(f"Written to {os.path.join(outdir, f'{title}{filename_suffix}.png')}")
     plt.close()
 
 
+def _plot_scans_absolute(
+    scans: dict[str, list[tuple[float, float]]],
+    model: str,
+    title: str = "Scan Benchmark",
+    outdir: str = ".",
+) -> None:
+    """Plot the likelihood scans for each backend on an absolute scale
+
+    Args:
+        scans (dict[str, list[tuple[float, float]]]): The scans to plot, keyed by backend
+        model (str): The model name
+        title (str): The title for the plot
+        outdir (str): The directory to save the plot
+    """
+    fig, ax = plt.subplots(figsize=(12, 12))
+    linestyles = {
+        "combine": "solid",
+        "codegen": "dashed",
+    }
+    for backend, points in scans.items():
+        points.sort()
+        x, y = zip(*points)
+        f = interp1d(x, y, kind="cubic")
+        xnew = np.linspace(min(x), max(x), 100)
+        ynew = f(xnew)
+        ax.plot(xnew, ynew, alpha=1, label=f"Backend: {backend}", linestyle=linestyles.get(backend, "solid"), lw=5)
+        # ax.scatter(x, y, label=f"Backend: {backend}", zorder=10)
+
+    ax.set_xlabel("r")
+    ax.set_ylabel(r"$\Delta q$")
+    ax.legend(
+        fontsize=24,
+        title=model,
+        title_fontsize=24,
+    )
+    hep.cms.label(
+        "Preliminary",
+        data=True,
+        com=13,
+        lumi=138,
+    )
+    plt.tight_layout()
+    plt.savefig(os.path.join(outdir, f"{title}.png"))
+    plt.savefig(os.path.join(outdir, f"{title}.pdf"))
+    logger.info(f"Written to {os.path.join(outdir, f'{title}.png')}")
+    plt.close()
+
+
+def _plot_scans_relative(
+    scans: dict[str, list[tuple[float, float]]],
+    model: str,
+    title: str = "Scan Benchmark",
+    outdir: str = ".",
+) -> None:
+    """Plot scans in `scans` relative to the first backend in the dictionary
+
+    Args:
+        scans (dict[str, list[tuple[float, float]]]): The scans to plot, keyed by backend
+        model (str): The model name
+        title (str): The title for the plot
+        outdir (str): The directory to save the plot
+    """
+    fig, ax = plt.subplots(figsize=(12, 12))
+    reference_backend = next(iter(scans.keys()))
+    reference_points = dict(scans[reference_backend])
+    for i, (backend, points) in enumerate(scans.items()):
+        color = cmap[i % len(cmap)]
+        if backend == reference_backend:
+            continue
+        points.sort()
+        x, y = zip(*points)
+        y_ref = [reference_points.get(xi, np.nan) for xi in x]
+        y_rel = [yi - y_ref[i] for i, yi in enumerate(y)]
+        ax.scatter(x, y_rel, label=f"Backend: {backend}", color=color)
+        f = interp1d(x, y_rel, kind="linear", bounds_error=False, fill_value=np.nan)
+        xnew = np.linspace(min(x), max(x), 100)
+        ynew = f(xnew)
+        ax.plot(xnew, ynew, alpha=0.5, color=color)
+        ax.axhline(0, color="gray", linestyle="--", alpha=0.5)
+
+    ax.set_xlabel("r")
+    ax.set_ylabel(rf"$\Delta q_{{backend}} - \Delta q_{{{reference_backend}}}$")
+    ax.legend(
+        title=model,
+        title_fontsize=24,
+        loc="upper right",
+        fontsize=24
+    )
+    hep.cms.label(
+        "Preliminary",
+        data=True,
+        com=13,
+        lumi=138,
+    )
+    ax.set_ylim(top=1.65*ax.get_ylim()[1])
+    plt.tight_layout()
+    plt.savefig(os.path.join(outdir, f"{title}_relative.png"))
+    plt.savefig(os.path.join(outdir, f"{title}_relative.pdf"))
+    logger.info(f"Written to {os.path.join(outdir, f'{title}_relative.png')}")
+    plt.close()
+
+
 def plot_scans(
     scans: dict[str, list[tuple[float, float]]],
+    model: str,
     title: str = "Scan Benchmark",
     outdir: str = ".",
 ) -> None:
@@ -144,29 +262,12 @@ def plot_scans(
 
     Args:
         scans (dict[str, list[tuple[float, float]]]): The scans to plot, keyed by backend
+        model (str): The model name
         title (str): The title for the plot
         outdir (str): The directory to save the plot
     """
-    fig, ax = plt.subplots(figsize=(12, 12))
-    for backend, points in scans.items():
-        points.sort()
-        x, y = zip(*points)
-        ax.plot(x, y, label=backend)
-    ax.set_xlabel("r")
-    ax.set_ylabel("-2ΔNLL")
-    ax.legend()
-    hep.cms.label(
-        "Work in progress",
-        data=True,
-        com=13,
-        lumi=138,
-        year="2016-2018"
-    )
-    plt.tight_layout()
-    plt.savefig(os.path.join(outdir, f"{title}.png"))
-    plt.savefig(os.path.join(outdir, f"{title}.pdf"))
-    logger.info(f"Written to {os.path.join(outdir, f'{title}.png')}")
-    plt.close()
+    _plot_scans_absolute(scans, model, title, outdir)
+    _plot_scans_relative(scans, model, title, outdir)
 
 
 def ensure_output_dir(output_dir):
@@ -215,10 +316,12 @@ def write_debug_macro(model, model_config, force=False):
     ROOT.gInterpreter.Declare("#include <HiggsAnalysis/CombinedLimit/interface/Combine.h>")
     ROOT.Combine.setNllBackend("codegen")
     ROOT.RooMsgService.instance().getStream(1).removeTopic(ROOT.RooFit.Minimization)
+    ROOT.RooMsgService.instance().getStream(1).removeTopic(ROOT.RooFit.NumericIntegration)
     pdf = ws["model_s"]
     data = ws["data_obs"]
     constrain = ws.set("nuisances")
     offset = False
+    logger.info(f"Writing generated code for {model}...")
     nll = ROOT.CombineUtils.combineCreateNLL(pdf, data, constrain, offset)
 
     # Write the debug macro
@@ -297,32 +400,32 @@ if __name__ == "__main__":
 
     # t2w
     ensure_input(os.path.join('cards', args.model))
-    run_t2w(args.model, models[args.model], force=True)
+    run_t2w(args.model, models[args.model], force=False)
 
     # get generated code
-    write_debug_macro(args.model, models[args.model], force=True)
+    write_debug_macro(args.model, models[args.model], force=False)
 
     # initial fit
-    run_initialfit(args.model, models[args.model], args.output_dir, force=True, backend="combine")
-    run_initialfit(args.model, models[args.model], args.output_dir, force=True, backend="codegen")
+    run_initialfit(args.model, models[args.model], args.output_dir, force=False, backend="combine")
+    run_initialfit(args.model, models[args.model], args.output_dir, force=False, backend="codegen")
     timings = {}
     for backend in ["combine", "codegen"]:
         with open(os.path.join('cards', args.model, f"{args.model}_{backend}_initialfit.log")) as f:
             log = f.readlines()
         timings[backend] = parse_timing_info(log, sum_all=False)
-    plot_timings(timings, title=args.model, outdir=args.output_dir, sum_all=False)
+    plot_timings(timings, args.model, num_points=1, title=args.model, outdir=args.output_dir)
 
     # scan
-    run_scan(args.model, models[args.model], args.output_dir, force=True, backend="combine")
-    run_scan(args.model, models[args.model], args.output_dir, force=True, backend="codegen")
+    run_scan(args.model, models[args.model], args.output_dir, force=False, backend="combine")
+    run_scan(args.model, models[args.model], args.output_dir, force=False, backend="codegen")
     timings = {}
     for backend in ["combine", "codegen"]:
         with open(os.path.join('cards', args.model, f"{args.model}_{backend}_scan.log")) as f:
             log = f.readlines()
         timings[backend] = parse_timing_info(log, sum_all=True)
-    plot_timings(timings, title=f"{args.model}_scan", outdir=args.output_dir, sum_all=True)
+    plot_timings(timings, args.model, num_points=100, title=f"{args.model}_scan", outdir=args.output_dir)
     scans = {}
     for backend in ["combine", "codegen"]:
         with open(os.path.join(args.output_dir, f"{args.model}_{backend}_scan_points.json")) as f:
             scans[backend] = json.load(f)
-    plot_scans(scans, title=f"{args.model}_scan", outdir=args.output_dir)
+    plot_scans(scans, args.model, title=f"{args.model}_scan", outdir=args.output_dir)
