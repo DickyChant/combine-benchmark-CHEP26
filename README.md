@@ -40,11 +40,14 @@ Once everything is built, use `source setup.sh` in future for a faster setup.
 
 ## Benchmarks
 
-We consider two backends for the benchmarks: the default `combine` backend and the RooFit automatic differentiation backend `codegen`. These can be set using the `--nllbackend` flag at fit time. We run with each backend on two different models. The first demonstrating AD on the custom `RooParametricHist` Combine class and the other demonstrating AD on a model based on the native `RooHistPdf` which relies on the custom `VerticalInterpPdf` Combine class for interpolation.
-
-The benchmarks are run with the `benchmarkSingle.py` script, driven by the `doBenchmarks.py` script.
+We consider two backends for the benchmarks: the default `combine` backend and the RooFit automatic differentiation backend `codegen`. These can be set using the `--nllbackend` flag at fit time. At present we include the `RooParametricHist` benchmark, which uses the statistical model from [CMS-HIG-21-012](repository.cern/communities/cms-statistical-models/requests/6d16241a-a3f7-438b-b11a-d1202c620ee2). The benchmark can be run with
 
 ```bash
-$ python doBenchmarks.py
-TODO output
+python benchmarkSingle.py --model RooParametricHist
+```
+
+Plots for the timing/memory information for HIG-21-018 can be produced with
+
+```bash
+python HIG-21-018_stats.py --step initialfit --dataset prefit_asimov postfit_asimov observed --models STXStoSMEFTRotatedExpanded STXSStage1p2RatioZZ K1 A1_5PD --metrics Elapsed --labels 'SMEFT (STXS interpretation)' 'STXS' 'Coupling modifiers ($\kappa$-framework)' 'Signal strengths (production and decay)'
 ```
