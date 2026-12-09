@@ -27,15 +27,15 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(
 # Steps in reverse order
 TIMING_STRINGS = {
     "Minimisation": {
-        "pattern": r"Info in <Minuit2>: VariableMetricBuilder Stop iterating after (\d+\.\d+)\s(\w+)", # Minuit2
+        "pattern": r"Info in <Minuit2>: VariableMetricBuilder Stop iterating after ((?:\d+ min )?\d+\.\d+)\s(\w+)", # Minuit2
         "can_amortise": False
     },
     "NegativeG2LineSearch": {
-        "pattern": r"Info in <Minuit2>: NegativeG2LineSearch Done after (\d+\.\d+)\s(\w+)", # Minuit2
+        "pattern": r"Info in <Minuit2>: NegativeG2LineSearch Done after ((?:\d+ min )?\d+\.\d+)\s(\w+)", # Minuit2
         "can_amortise": False
     },
     "Seeding step": {
-        "pattern": r"Info in <Minuit2>: MnSeedGenerator Evaluated function and gradient in (\d+\.\d+)\s(\w+)", # Minuit2
+        "pattern": r"Info in <Minuit2>: MnSeedGenerator Evaluated function and gradient in ((?:\d+ min )?\d+\.\d+)\s(\w+)", # Minuit2
         "can_amortise": False
     },
     "Gradient to machine code": {
@@ -80,7 +80,9 @@ def parse_timing_info(log: list[str], sum_all: bool = True) -> dict[str, float]:
         for line in log:
             match = re.search(pattern, line)
             if match:
-                time = float(match.group(1))
+                # Minuit2 writes a time of a minute or more as e.g. "1 min 49.7013 s"
+                minutes, _, seconds = match.group(1).rpartition(" min ")
+                time = 60 * int(minutes or 0) + float(seconds)
                 unit = match.group(2)
                 if unit == "ms":
                     time /= 1000
