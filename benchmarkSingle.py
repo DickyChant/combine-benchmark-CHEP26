@@ -11,6 +11,8 @@ import numpy as np
 import ROOT
 from scipy.interpolate import interp1d
 
+import combine_jax_backend as cj
+
 hep.style.use("CMS")
 
 cmap = ["#3f90da", "#ffa90e", "#832db6", "#a96b59", "#92dadd", "#b9ac70", "#bd1f01"]
@@ -55,6 +57,13 @@ TIMING_STRINGS = {
 }
 
 
+NATIVE_BACKENDS = ("combine", "codegen")
+
+# Every step that can be plotted, bottom of the stack first, and whether it can be amortised
+ALL_STEPS = {step: info["can_amortise"] for step, info in TIMING_STRINGS.items()}
+ALL_STEPS.update({step: amortise for step, amortise in cj.STEPS.items() if step not in ALL_STEPS})
+
+
 def parse_timing_info(log: list[str], sum_all: bool = True) -> dict[str, float]:
     """Extract timing info from a fit log
 
@@ -97,16 +106,19 @@ def plot_timings(
         num_points (int): The number of points to plot
         title (str): The title for the plot
     """
-    steps = list(TIMING_STRINGS.keys())
     backends = list(timings.keys())
-    data = {step: [timings[backend][step] for backend in backends] for step in steps}
+    # Tom's steps always; combine-jax's own steps only when a backend has them
+    steps = list(TIMING_STRINGS.keys()) + [
+        step for step in ALL_STEPS if step not in TIMING_STRINGS and any(t.get(step) for t in timings.values())
+    ]
+    data = {step: [timings[backend].get(step, 0.0) for backend in backends] for step in steps}
     
     fig, ax = plt.subplots(figsize=(12, 12))
 
     # Stacked bar plot for each backend, stacked by step
     bottom = [0] * len(backends)
     for step in steps:
-        if TIMING_STRINGS[step]["can_amortise"]:
+        if ALL_STEPS[step]:
             alpha = 0.25
         else:
             alpha = 1.0
@@ -168,6 +180,8 @@ def _plot_scans_absolute(
     linestyles = {
         "combine": "solid",
         "codegen": "dashed",
+        "combine-jax-cpu": "dashdot",
+        "combine-jax-gpu": "dotted",
     }
     for backend, points in scans.items():
         points.sort()
@@ -214,14 +228,15 @@ def _plot_scans_relative(
     """
     fig, ax = plt.subplots(figsize=(12, 12))
     reference_backend = next(iter(scans.keys()))
-    reference_points = dict(scans[reference_backend])
+    # Match grid points by r rounded to 1e-6, so a float32 round trip in one backend's output does not unmatch them
+    reference_points = {round(x, 6): y for x, y in scans[reference_backend]}
     for i, (backend, points) in enumerate(scans.items()):
         color = cmap[i % len(cmap)]
         if backend == reference_backend:
             continue
         points.sort()
         x, y = zip(*points)
-        y_ref = [reference_points.get(xi, np.nan) for xi in x]
+        y_ref = [reference_points.get(round(xi, 6), np.nan) for xi in x]
         y_rel = [yi - y_ref[i] for i, yi in enumerate(y)]
         ax.scatter(x, y_rel, label=f"Backend: {backend}", color=color)
         f = interp1d(x, y_rel, kind="linear", bounds_error=False, fill_value=np.nan)
@@ -384,11 +399,44 @@ def run_scan(model, model_config, outdir, backend="combine", force=False):
     with open(os.path.join(outdir, f"{model}_{backend}_scan_points.json"), "w") as f:
         json.dump(scan_points, f)
 
+
+def load_scan_points(path: str) -> list[tuple[float, float]]:
+    """(r, 2*deltaNLL) for every entry of a MultiDimFit output's limit tree"""
+    scan_points = []
+    with ROOT.TFile.Open(path) as f:
+        tree = f.Get("limit")
+        for entry in tree:
+            scan_points.append((entry.r, entry.deltaNLL * 2))
+    return scan_points
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Run benchmarks for different models.")
     parser.add_argument("--model", type=str, required=True, help="The model to benchmark.")
     parser.add_argument("--output-dir", type=str, default="results", help="Directory to store the benchmark results.")
     parser.add_argument("--config", type=str, default="models.json", help="Path to the models configuration file.")
+    parser.add_argument(
+        "--backends",
+        nargs="+",
+        default=list(NATIVE_BACKENDS),
+        choices=[*NATIVE_BACKENDS, *cj.BACKENDS],
+        help="Backends to run and plot, in plotting order; the first is the reference of the relative scan plot.",
+    )
+    parser.add_argument(
+        "--combine-jax-setup",
+        default=os.environ.get("COMBINE_JAX_SETUP"),
+        help="setup.sh of a combine-jax runtime (default: $COMBINE_JAX_SETUP); needed for the combine-jax backends.",
+    )
+    parser.add_argument(
+        "--combine-jax-strategy",
+        type=int,
+        default=1,
+        choices=(0, 1, 2),
+        help="--cminDefaultMinimizerStrategy for combine-jax; 1 (default here) is Combine's default.",
+    )
+    parser.add_argument(
+        "--fits-only", action="store_true", help="Run the fits but make no plots (e.g. for a GPU-only job)."
+    )
     args = parser.parse_args()
 
     # Setup
@@ -397,35 +445,65 @@ if __name__ == "__main__":
         models = json.load(f)
     if args.model not in models:
         raise KeyError(f"Model '{args.model}' not found in configuration. Available models: {list(models.keys())}")
+    model_config = models[args.model]
+    native = [backend for backend in args.backends if backend in NATIVE_BACKENDS]
 
-    # t2w
+    # t2w (combine-jax converts the text datacard with its own text2workspace.py)
     ensure_input(os.path.join('cards', args.model))
-    run_t2w(args.model, models[args.model], force=False)
+    if native:
+        run_t2w(args.model, model_config, force=False)
 
     # get generated code
-    write_debug_macro(args.model, models[args.model], force=False)
+    if "codegen" in args.backends:
+        write_debug_macro(args.model, model_config, force=False)
+
+    def run_cj(backend, step, extra_opts=""):
+        cj.run(args.model, model_config, backend, step, args.combine_jax_setup,
+               strategy=args.combine_jax_strategy, extra_opts=extra_opts)  # fmt: skip
 
     # initial fit
-    run_initialfit(args.model, models[args.model], args.output_dir, force=False, backend="combine")
-    run_initialfit(args.model, models[args.model], args.output_dir, force=False, backend="codegen")
+    for backend in args.backends:
+        if cj.is_combine_jax(backend):
+            run_cj(backend, "initialfit")
+            iterations = cj.iterations(args.model, backend, "initialfit")
+            if iterations is not None:
+                with open(os.path.join(args.output_dir, f"{args.model}_{backend}_iterations.json"), "w") as f:
+                    json.dump({"iterations": iterations}, f)
+        else:
+            run_initialfit(args.model, model_config, args.output_dir, force=False, backend=backend)
     timings = {}
-    for backend in ["combine", "codegen"]:
+    for backend in args.backends:
+        if cj.is_combine_jax(backend):
+            timings[backend] = cj.parse_timing_info(args.model, backend, "initialfit")
+            continue
         with open(os.path.join('cards', args.model, f"{args.model}_{backend}_initialfit.log")) as f:
             log = f.readlines()
         timings[backend] = parse_timing_info(log, sum_all=False)
-    plot_timings(timings, args.model, num_points=1, title=args.model, outdir=args.output_dir)
+    if not args.fits_only:
+        plot_timings(timings, args.model, num_points=1, title=args.model, outdir=args.output_dir)
 
     # scan
-    run_scan(args.model, models[args.model], args.output_dir, force=False, backend="combine")
-    run_scan(args.model, models[args.model], args.output_dir, force=False, backend="codegen")
+    for backend in args.backends:
+        if cj.is_combine_jax(backend):
+            run_cj(backend, "scan", model_config["scan_opts"])
+            with open(os.path.join(args.output_dir, f"{args.model}_{backend}_scan_points.json"), "w") as f:
+                json.dump(load_scan_points(cj.output_file(args.model, backend, "scan")), f)
+        else:
+            run_scan(args.model, model_config, args.output_dir, force=False, backend=backend)
+    if args.fits_only:
+        raise SystemExit(0)
     timings = {}
-    for backend in ["combine", "codegen"]:
+    for backend in args.backends:
+        if cj.is_combine_jax(backend):
+            timings[backend] = cj.parse_timing_info(args.model, backend, "scan")
+            continue
         with open(os.path.join('cards', args.model, f"{args.model}_{backend}_scan.log")) as f:
             log = f.readlines()
         timings[backend] = parse_timing_info(log, sum_all=True)
-    plot_timings(timings, args.model, num_points=100, title=f"{args.model}_scan", outdir=args.output_dir)
+    num_points = int(re.search(r"--points\s+(\d+)", model_config["scan_opts"]).group(1))
+    plot_timings(timings, args.model, num_points=num_points, title=f"{args.model}_scan", outdir=args.output_dir)
     scans = {}
-    for backend in ["combine", "codegen"]:
+    for backend in args.backends:
         with open(os.path.join(args.output_dir, f"{args.model}_{backend}_scan_points.json")) as f:
             scans[backend] = json.load(f)
     plot_scans(scans, args.model, title=f"{args.model}_scan", outdir=args.output_dir)
