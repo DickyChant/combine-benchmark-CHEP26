@@ -78,7 +78,7 @@ def run(model, model_config, backend, step, setup, strategy=1, extra_opts="", fo
     device = backend.rsplit("-", 1)[1]
     command = [
         "combine-jax", "-M", "MultiDimFit", model_config["card"],
-        "--text2workspace", model_config["t2w_opts"],
+        f"--text2workspace={model_config['t2w_opts']}",  # one token: argparse takes "-P ..." for an option
         *shlex.split(model_config["fit_opts"]), *shlex.split(extra_opts),
         "--cminDefaultMinimizerStrategy", str(strategy), "--backend", device,
         "--output", os.path.basename(output_file(model, backend, step)), "--workdir", f"{tag}_workdir",
