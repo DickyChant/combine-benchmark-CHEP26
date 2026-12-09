@@ -445,6 +445,15 @@ if __name__ == "__main__":
         default="",
         help="Options appended to the model's fit_opts for every backend, e.g. '-t -1' to fit the Asimov dataset.",
     )
+    parser.add_argument(
+        "--scan-opts",
+        help="Replace the model's scan_opts, e.g. to scan only where every backend's fits converge.",
+    )
+    parser.add_argument(
+        "--combine-jax-opts",
+        default="",
+        help="Options for the combine-jax backends only, e.g. '--jax-analysis hig21012' to fit observed data.",
+    )
     args = parser.parse_args()
 
     # Setup
@@ -456,6 +465,8 @@ if __name__ == "__main__":
     model_config = dict(models[args.model])
     if args.extra_fit_opts:
         model_config["fit_opts"] = f"{model_config['fit_opts']} {args.extra_fit_opts}"
+    if args.scan_opts:
+        model_config["scan_opts"] = args.scan_opts
     native = [backend for backend in args.backends if backend in NATIVE_BACKENDS]
 
     # t2w (combine-jax converts the text datacard with its own text2workspace.py)
@@ -469,7 +480,7 @@ if __name__ == "__main__":
 
     def run_cj(backend, step, extra_opts=""):
         cj.run(args.model, model_config, backend, step, args.combine_jax_setup,
-               strategy=args.combine_jax_strategy, extra_opts=extra_opts)  # fmt: skip
+               strategy=args.combine_jax_strategy, extra_opts=f"{extra_opts} {args.combine_jax_opts}")  # fmt: skip
 
     # initial fit
     for backend in args.backends if "initialfit" in args.steps else ():
