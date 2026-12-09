@@ -437,6 +437,14 @@ if __name__ == "__main__":
     parser.add_argument(
         "--fits-only", action="store_true", help="Run the fits but make no plots (e.g. for a GPU-only job)."
     )
+    parser.add_argument(
+        "--steps", nargs="+", default=["initialfit", "scan"], choices=["initialfit", "scan"], help="Steps to run."
+    )
+    parser.add_argument(
+        "--extra-fit-opts",
+        default="",
+        help="Options appended to the model's fit_opts for every backend, e.g. '-t -1' to fit the Asimov dataset.",
+    )
     args = parser.parse_args()
 
     # Setup
@@ -445,7 +453,9 @@ if __name__ == "__main__":
         models = json.load(f)
     if args.model not in models:
         raise KeyError(f"Model '{args.model}' not found in configuration. Available models: {list(models.keys())}")
-    model_config = models[args.model]
+    model_config = dict(models[args.model])
+    if args.extra_fit_opts:
+        model_config["fit_opts"] = f"{model_config['fit_opts']} {args.extra_fit_opts}"
     native = [backend for backend in args.backends if backend in NATIVE_BACKENDS]
 
     # t2w (combine-jax converts the text datacard with its own text2workspace.py)
@@ -462,7 +472,7 @@ if __name__ == "__main__":
                strategy=args.combine_jax_strategy, extra_opts=extra_opts)  # fmt: skip
 
     # initial fit
-    for backend in args.backends:
+    for backend in args.backends if "initialfit" in args.steps else ():
         if cj.is_combine_jax(backend):
             run_cj(backend, "initialfit")
             iterations = cj.iterations(args.model, backend, "initialfit")
@@ -472,17 +482,19 @@ if __name__ == "__main__":
         else:
             run_initialfit(args.model, model_config, args.output_dir, force=False, backend=backend)
     timings = {}
-    for backend in args.backends:
+    for backend in args.backends if "initialfit" in args.steps else ():
         if cj.is_combine_jax(backend):
             timings[backend] = cj.parse_timing_info(args.model, backend, "initialfit")
             continue
         with open(os.path.join('cards', args.model, f"{args.model}_{backend}_initialfit.log")) as f:
             log = f.readlines()
         timings[backend] = parse_timing_info(log, sum_all=False)
-    if not args.fits_only:
+    if not args.fits_only and "initialfit" in args.steps:
         plot_timings(timings, args.model, num_points=1, title=args.model, outdir=args.output_dir)
 
     # scan
+    if "scan" not in args.steps:
+        raise SystemExit(0)
     for backend in args.backends:
         if cj.is_combine_jax(backend):
             run_cj(backend, "scan", model_config["scan_opts"])
