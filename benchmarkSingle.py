@@ -438,6 +438,11 @@ if __name__ == "__main__":
         "--fits-only", action="store_true", help="Run the fits but make no plots (e.g. for a GPU-only job)."
     )
     parser.add_argument(
+        "--plots-only",
+        action="store_true",
+        help="Make the plots from the logs, receipts and results of earlier runs, without running anything.",
+    )
+    parser.add_argument(
         "--steps", nargs="+", default=["initialfit", "scan"], choices=["initialfit", "scan"], help="Steps to run."
     )
     parser.add_argument(
@@ -455,6 +460,8 @@ if __name__ == "__main__":
         help="Options for the combine-jax backends only, e.g. '--jax-analysis hig21012' to fit observed data.",
     )
     args = parser.parse_args()
+    if args.fits_only and args.plots_only:
+        parser.error("--fits-only and --plots-only exclude each other")
 
     # Setup
     ensure_output_dir(args.output_dir)
@@ -470,12 +477,13 @@ if __name__ == "__main__":
     native = [backend for backend in args.backends if backend in NATIVE_BACKENDS]
 
     # t2w (combine-jax converts the text datacard with its own text2workspace.py)
-    ensure_input(os.path.join('cards', args.model))
-    if native:
-        run_t2w(args.model, model_config, force=False)
+    if not args.plots_only:
+        ensure_input(os.path.join('cards', args.model))
+        if native:
+            run_t2w(args.model, model_config, force=False)
 
     # get generated code
-    if "codegen" in args.backends:
+    if "codegen" in args.backends and not args.plots_only:
         write_debug_macro(args.model, model_config, force=False)
 
     def run_cj(backend, step, extra_opts=""):
@@ -483,7 +491,7 @@ if __name__ == "__main__":
                strategy=args.combine_jax_strategy, extra_opts=f"{extra_opts} {args.combine_jax_opts}")  # fmt: skip
 
     # initial fit
-    for backend in args.backends if "initialfit" in args.steps else ():
+    for backend in args.backends if "initialfit" in args.steps and not args.plots_only else ():
         if cj.is_combine_jax(backend):
             run_cj(backend, "initialfit")
             iterations = cj.iterations(args.model, backend, "initialfit")
@@ -506,7 +514,7 @@ if __name__ == "__main__":
     # scan
     if "scan" not in args.steps:
         raise SystemExit(0)
-    for backend in args.backends:
+    for backend in () if args.plots_only else args.backends:
         if cj.is_combine_jax(backend):
             run_cj(backend, "scan", model_config["scan_opts"])
             with open(os.path.join(args.output_dir, f"{args.model}_{backend}_scan_points.json"), "w") as f:
