@@ -4,8 +4,8 @@ combine-jax (https://github.com/DickyChant/combine-jax) takes Combine's command 
 in JAX on a CPU or a GPU. It brings its own runtime: JAX, plus a native Combine v10.3.3 that converts
 the text datacard (text2workspace.py with the model's ``t2w_opts``, as Combine does for a text input)
 and reads the workspace. Each run is therefore a subprocess in a clean environment that sources the
-runtime's ``setup.sh``; its timings come from the receipt the run writes (``<workdir>/fit.json``),
-not from the log.
+runtime's ``setup.sh``; its timings come from the receipt the run writes next to its output
+(``higgsCombine_<tag>.MultiDimFit.json``), not from the log.
 """
 
 import json
@@ -53,7 +53,8 @@ def output_file(model: str, backend: str, step: str) -> str:
 
 
 def receipt_file(model: str, backend: str, step: str) -> str:
-    return os.path.join(_directory(model), f"{_tag(model, backend, step)}_workdir", "fit.json")
+    """The receipt combine-jax writes next to its output: stages, timings and the fit report"""
+    return output_file(model, backend, step).removesuffix(".root") + ".json"
 
 
 def run(model, model_config, backend, step, setup, strategy=None, extra_opts="", force=False):
