@@ -67,8 +67,9 @@ def run(model, model_config, backend, step, setup, strategy=None, extra_opts="",
         step (str): ``initialfit`` or ``scan``
         setup (str): The combine-jax runtime's setup.sh
         strategy (int): --cminDefaultMinimizerStrategy, or None for combine-jax's default (0: the estimated
-            EDM, as Minuit2 strategy 0). 1 and 2 also check the EDM with an exact Hessian after every fit,
-            which costs one Hessian-vector product per parameter
+            EDM, as Minuit2 strategy 0). 1 follows Minuit2's strategy 1: the EDM is checked with the exact
+            Hessian (one Hessian-vector product per parameter) while Migrad's covariance estimate is
+            uncertain (Dcovar > 0.05). 2 checks it after every fit
         extra_opts (str): Further options, e.g. the scan options
         force (bool): Rerun even if a receipt exists
     """

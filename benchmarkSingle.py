@@ -433,8 +433,9 @@ if __name__ == "__main__":
         "--combine-jax-strategy",
         type=int,
         choices=(0, 1, 2),
-        help="--cminDefaultMinimizerStrategy for combine-jax (default: combine-jax's own, 0). combine-jax's 1 and 2 "
-        "check the EDM with an exact Hessian after every fit, unlike Minuit2's strategy 1.",
+        help="--cminDefaultMinimizerStrategy for combine-jax (default: combine-jax's own, 0). Since combine-jax 9c3e009, "
+        "1 follows Minuit2's strategy 1 with the exact Hessian in place of the numerical one: a converged fit is "
+        "checked while Migrad's covariance estimate is uncertain (Dcovar > 0.05). 2 checks every fit.",
     )
     parser.add_argument(
         "--fits-only", action="store_true", help="Run the fits but make no plots (e.g. for a GPU-only job)."
