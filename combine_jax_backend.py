@@ -23,6 +23,7 @@ BACKENDS = ("combine-jax-cpu", "combine-jax-gpu")
 # amortised over fits (drawn faded, as for RooFit's JIT and Clad steps).
 STEPS = {
     "Minimisation": False,  # the fits themselves, on the device
+    "Seeding step": False,  # Migrad's seed (diagonal second derivatives), once per global point
     "XLA compilation": True,  # lowering and compiling the fit loops
     "Workspace import": True,  # native workspace read and conversion to arrays
 }
@@ -109,6 +110,7 @@ def parse_timing_info(model: str, backend: str, step: str) -> dict[str, float]:
     imported = sum(s["wall_seconds"] for name, s in stages.items() if name not in _NOT_IMPORT)
     return {
         "Minimisation": timings["execution_seconds"],
+        "Seeding step": timings.get("seed_seconds", 0.0),
         "XLA compilation": timings.get("lower_seconds", 0.0) + timings.get("compile_seconds", 0.0),
         "Workspace import": imported + timings.get("prepare_seconds", 0.0),
     }
