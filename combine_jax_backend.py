@@ -114,6 +114,8 @@ def parse_timing_info(model: str, backend: str, step: str) -> dict[str, float]:
 
 
 def iterations(model: str, backend: str, step: str) -> int | None:
+    """Optimizer iterations of the global fit(s), as the native initial fit reports for its Migrad"""
     with open(receipt_file(model, backend, step)) as f:
-        counts = json.load(f)["fit"].get("evaluation_counts", {})
-    return counts.get("iteration")
+        profiles = json.load(f)["fit"].get("profiles", [])
+    counts = [p["iteration"] for p in profiles if p.get("kind") == "global" and "iteration" in p]
+    return sum(counts) if counts else None
