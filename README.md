@@ -57,10 +57,11 @@ $ python benchmarkSingle.py --model RooParametricHist --backends combine codegen
     --combine-jax-setup /path/to/combine-jax/runtime/setup.sh
 ```
 
-combine-jax runs from its own runtime, built with its `scripts/setup_runtime.py` (JAX, plus a CMSSW area with Combine v10.3.3 that converts the datacard and reads the workspace). Each combine-jax run is a subprocess in a clean environment that sources the runtime's `setup.sh`, on the text datacard with the model's `t2w_opts` passed as `--text2workspace`, and with `fit_opts` (and `scan_opts`) unchanged. Two settings differ from a plain `combine-jax` call:
+combine-jax runs from its own runtime, built with its `scripts/setup_runtime.py` (JAX, plus a CMSSW area with Combine v10.3.3 that converts the datacard and reads the workspace). Each combine-jax run is a subprocess in a clean environment that sources the runtime's `setup.sh`, on the text datacard with the model's `t2w_opts` passed as `--text2workspace`, and with `fit_opts` (and `scan_opts`) unchanged. Some settings:
 
-- `--cminDefaultMinimizerStrategy 1`, Combine's default (combine-jax's own default is 0); `--combine-jax-strategy` changes it;
-- `COMBINE_JAX_CPU_THREADS`, if set, fixes the CPU thread count (combine-jax otherwise uses every CPU it may run on).
+- combine-jax runs with its own default `--cminDefaultMinimizerStrategy 0` (the estimated EDM, as Minuit2 strategy 0), where Combine defaults to 1. `--combine-jax-strategy 1` is available, but combine-jax's 1 checks the EDM with an exact Hessian after every fit (one Hessian-vector product per parameter), which Minuit2's strategy 1 does not;
+- `COMBINE_JAX_CPU_THREADS`, if set, fixes the CPU thread count (combine-jax otherwise uses every CPU it may run on);
+- `--extra-fit-opts` adds options to `fit_opts` for every backend (e.g. `'--extra-fit-opts=-t -1'` for the Asimov dataset), `--scan-opts` replaces `scan_opts`, and `--combine-jax-opts` adds options for combine-jax only. combine-jax needs `-t -1` or `-D <dataset>` and, for observed data, an explicit `--jax-analysis`.
 
 combine-jax's times come from the receipt each run writes (`cards/<model>/<model>_<backend>_<step>_workdir/fit.json`): *Minimisation* is the fits on the device, *XLA compilation* and *Workspace import* are paid once per model (drawn faded, like RooFit's JIT steps). text2workspace is left out, as for the native backends. A GPU run can be made on another machine with `--backends combine-jax-gpu --fits-only`; copying its `cards/<model>` outputs and `results/` back lets a later call plot every backend together, as finished steps are skipped.
 

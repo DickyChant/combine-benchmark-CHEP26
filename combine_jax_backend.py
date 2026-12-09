@@ -56,7 +56,7 @@ def receipt_file(model: str, backend: str, step: str) -> str:
     return os.path.join(_directory(model), f"{_tag(model, backend, step)}_workdir", "fit.json")
 
 
-def run(model, model_config, backend, step, setup, strategy=1, extra_opts="", force=False):
+def run(model, model_config, backend, step, setup, strategy=None, extra_opts="", force=False):
     """Run ``combine-jax -M MultiDimFit`` on the model's text datacard.
 
     Args:
@@ -65,7 +65,9 @@ def run(model, model_config, backend, step, setup, strategy=1, extra_opts="", fo
         backend (str): One of ``BACKENDS``
         step (str): ``initialfit`` or ``scan``
         setup (str): The combine-jax runtime's setup.sh
-        strategy (int): --cminDefaultMinimizerStrategy; 1 is Combine's default (combine-jax's is 0)
+        strategy (int): --cminDefaultMinimizerStrategy, or None for combine-jax's default (0: the estimated
+            EDM, as Minuit2 strategy 0). 1 and 2 also check the EDM with an exact Hessian after every fit,
+            which costs one Hessian-vector product per parameter
         extra_opts (str): Further options, e.g. the scan options
         force (bool): Rerun even if a receipt exists
     """
@@ -80,7 +82,7 @@ def run(model, model_config, backend, step, setup, strategy=1, extra_opts="", fo
         "combine-jax", "-M", "MultiDimFit", model_config["card"],
         f"--text2workspace={model_config['t2w_opts']}",  # one token: argparse takes "-P ..." for an option
         *shlex.split(model_config["fit_opts"]), *shlex.split(extra_opts),
-        "--cminDefaultMinimizerStrategy", str(strategy), "--backend", device,
+        *(["--cminDefaultMinimizerStrategy", str(strategy)] if strategy is not None else []), "--backend", device,
         "--output", os.path.basename(output_file(model, backend, step)), "--workdir", f"{tag}_workdir",
     ]  # fmt: skip
     script = f"source {shlex.quote(os.path.abspath(setup))} && {shlex.join(command)} &> {shlex.quote(tag + '.log')}"

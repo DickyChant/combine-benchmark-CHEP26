@@ -430,9 +430,9 @@ if __name__ == "__main__":
     parser.add_argument(
         "--combine-jax-strategy",
         type=int,
-        default=1,
         choices=(0, 1, 2),
-        help="--cminDefaultMinimizerStrategy for combine-jax; 1 (default here) is Combine's default.",
+        help="--cminDefaultMinimizerStrategy for combine-jax (default: combine-jax's own, 0). combine-jax's 1 and 2 "
+        "check the EDM with an exact Hessian after every fit, unlike Minuit2's strategy 1.",
     )
     parser.add_argument(
         "--fits-only", action="store_true", help="Run the fits but make no plots (e.g. for a GPU-only job)."
